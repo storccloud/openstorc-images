@@ -84,7 +84,8 @@ build {
   }
 
   provisioner "shell" {
-    execute_command = "sudo -E sh -eu '{{ .Path }}'"
+    # {{ .Vars }} carries env below; given to sudo, it survives sudo's env_reset.
+    execute_command = "sudo {{ .Vars }} sh -eu '{{ .Path }}'"
     env = {
       STORC_LAYOUT = var.layout
       STORC_FAMILY = var.family
