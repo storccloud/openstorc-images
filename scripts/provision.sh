@@ -11,6 +11,12 @@ apt-get update
 apt-get install -y --no-install-recommends \
   cloud-init cloud-guest-utils qemu-guest-agent
 [ "$STORC_LAYOUT" = lvm ] && apt-get install -y --no-install-recommends lvm2
+# Debian (ifupdown): cloud-init writes the Proxmox nameserver as dns-nameservers in
+# interfaces.d/50-cloud-init; only resolvconf turns that into /etc/resolv.conf.
+# Last apt step: it takes over /etc/resolv.conf.
+if [ "$STORC_FAMILY" = debian ]; then
+  apt-get install -y --no-install-recommends resolvconf
+fi
 
 # cloud-init: the Proxmox datasources only.
 install -d /etc/cloud/cloud.cfg.d
@@ -19,7 +25,7 @@ install -m 0644 "$SRC/cloud.cfg.d/90-storc.cfg" /etc/cloud/cloud.cfg.d/
 # journald capped; sshd keys only.
 install -d /etc/systemd/journald.conf.d /etc/ssh/sshd_config.d
 install -m 0644 "$SRC/journald.conf.d/90-storc.conf" /etc/systemd/journald.conf.d/
-install -m 0644 "$SRC/sshd_config.d/60-storc.conf" /etc/ssh/sshd_config.d/
+install -m 0644 "$SRC/sshd_config.d/01-storc.conf" /etc/ssh/sshd_config.d/
 
 # Serial console: the panel's console speaks to ttyS0 (Proxmox vga serial0).
 sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT=""/' /etc/default/grub

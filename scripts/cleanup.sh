@@ -15,16 +15,19 @@ rm -f /etc/cloud/cloud.cfg.d/99-installer.cfg \
       /etc/netplan/00-installer-config.yaml \
       /etc/netplan/50-cloud-init.yaml
 #   Debian: the installer's DHCP stanza in /etc/network/interfaces; cloud-init
-#   writes interfaces.d/50-cloud-init on every clone.
+#   writes interfaces.d/50-cloud-init on every clone. lo stays out of this file:
+#   cloud-init's lo stanza carries the nameservers, and ifupdown ignores a second
+#   lo stanza, so a lo here would leave the clone without DNS.
 if [ -f /etc/network/interfaces ]; then
   cat > /etc/network/interfaces <<'EOF'
 # Interfaces are written by cloud-init (interfaces.d/50-cloud-init).
 source /etc/network/interfaces.d/*
-
-auto lo
-iface lo inet loopback
 EOF
 fi
+#   The build's nameserver (QEMU user network) and the installer's SSH setting
+#   (Ubuntu autoinstall allow-pw writes PasswordAuthentication yes).
+rm -f /etc/resolvconf/resolv.conf.d/original \
+      /etc/ssh/sshd_config.d/50-cloud-init.conf
 
 apt-get -y autoremove --purge
 apt-get clean
@@ -44,6 +47,7 @@ truncate -s 0 /etc/machine-id
 rm -f /var/lib/dbus/machine-id
 ln -s /etc/machine-id /var/lib/dbus/machine-id
 rm -f /etc/ssh/ssh_host_*
+echo localhost > /etc/hostname
 rm -f /var/lib/systemd/random-seed
 
 # Logs, history, temp files.
