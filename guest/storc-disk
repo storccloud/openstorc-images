@@ -1,0 +1,126 @@
+#!/bin/sh
+# storc-disk — the disk layout of an OpenStorc LVM image (docs/disk-layout.md).
+#
+# Every boot: grow the LVM partition and the PV to the disk.
+# First boot: give the VG to / , or — when SMBIOS asks for it (sku=storc-data) —
+# size / by the rule, keep a free share in the VG and give the rest to /data.
+# Later boots: only space the disk GAINED goes to the volume that took the rest.
+# Free space already in the VG belongs to the customer and is never taken.
+# Nothing is ever shrunk.
+#
+# State (/var/lib/storc/disk-layout): "<root|data> <VG size in MiB at the last run>".
+# A first boot cut short is finished on the next one: the system is read again
+# (does LV data exist, is it formatted, is it in fstab).
+set -eu
+
+VG=storc
+ROOT_LV=/dev/$VG/root
+DATA_LV=/dev/$VG/data
+DATA_MOUNT=/data
+STATE=/var/lib/storc/disk-layout
+GIB=1024   # MiB
+
+log() { echo "storc-disk: $*"; }
+
+[ -e "$ROOT_LV" ] || { log "no $ROOT_LV; not an LVM image, nothing to do"; exit 0; }
+
+# --- grow the partition and the PV to the disk ------------------------------
+pv="$(pvs --noheadings -o pv_name --select "vg_name=$VG" | awk 'NR==1 {print $1}')"
+part="$(basename "$(readlink -f "$pv")")"
+disk="$(lsblk -no pkname "/dev/$part" | head -1)"
+num="$(cat "/sys/class/block/$part/partition")"
+# growpart exits 1 with NOCHANGE when there is nothing to grow.
+growpart "/dev/$disk" "$num" >/dev/null 2>&1 || true
+pvresize "$pv" >/dev/null
+
+vg_mib() { vgs --noheadings --units m --nosuffix -o "$1" "$VG" | awk '{printf "%d", $1}'; }
+lv_mib() { lvs --noheadings --units m --nosuffix -o lv_size "$1" | awk '{printf "%d", $1}'; }
+min() { if [ "$1" -lt "$2" ]; then echo "$1"; else echo "$2"; fi; }
+max() { if [ "$1" -gt "$2" ]; then echo "$1"; else echo "$2"; fi; }
+
+# The free share the VG keeps when /data exists: 10 %, at most 20 GiB.
+reserve_mib() { min $(( $1 / 10 )) $(( 20 * GIB )); }
+
+wants_data() {
+  sku="$(cat /sys/class/dmi/id/product_sku 2>/dev/null || true)"
+  [ "$sku" = "storc-data" ]
+}
+
+extend() {   # $1 = LV, $2 = MiB to add (capped at what the VG has free)
+  add="$(min "$2" "$(vg_mib vg_free)")"
+  if [ "$add" -gt 0 ]; then
+    lvextend -r -L "+${add}m" "$1" >/dev/null
+    log "$1 grew by ${add} MiB"
+  fi
+}
+
+ensure_data_mounted() {
+  if ! blkid "$DATA_LV" >/dev/null 2>&1; then
+    mkfs.ext4 -q -L data "$DATA_LV"
+  fi
+  mkdir -p "$DATA_MOUNT"
+  uuid="$(blkid -s UUID -o value "$DATA_LV")"
+  grep -q "UUID=$uuid" /etc/fstab || \
+    echo "UUID=$uuid $DATA_MOUNT ext4 defaults,nofail 0 2" >> /etc/fstab
+  mountpoint -q "$DATA_MOUNT" || mount "$DATA_MOUNT"
+}
+
+record() {   # $1 = mode
+  mkdir -p "$(dirname "$STATE")"
+  echo "$1 $(vg_mib vg_size)" > "$STATE.tmp"
+  mv "$STATE.tmp" "$STATE"
+}
+
+total="$(vg_mib vg_size)"
+
+# --- later boots: the layout is decided; hand out only what the disk gained ----
+if [ -s "$STATE" ]; then
+  read -r mode last < "$STATE"
+  [ "$mode" = data ] && ensure_data_mounted
+  if [ "$total" -gt "$last" ]; then
+    gained=$(( total - last ))
+    if [ "$mode" = data ]; then
+      # the free share grows with the disk, up to its cap
+      keep=$(( $(reserve_mib "$total") - $(reserve_mib "$last") ))
+      extend "$DATA_LV" $(( gained - keep ))
+    else
+      extend "$ROOT_LV" "$gained"
+    fi
+  fi
+  record "$mode"
+  exit 0
+fi
+
+# --- a first boot cut short after LV data was made ------------------------------
+if [ -e "$DATA_LV" ]; then
+  ensure_data_mounted
+  free="$(vg_mib vg_free)"
+  extend "$DATA_LV" $(( free - $(reserve_mib "$total") ))
+  record data
+  exit 0
+fi
+
+# --- first boot ------------------------------------------------------------------
+if wants_data; then
+  root_target="$(max $(( total / 4 )) $(( 20 * GIB )))"
+  root_target="$(min "$root_target" $(( 80 * GIB )))"
+  root_now="$(lv_mib "$ROOT_LV")"
+  root_target="$(max "$root_target" "$root_now")"   # never shrink
+  reserve="$(reserve_mib "$total")"
+  data=$(( total - root_target - reserve ))
+  if [ "$data" -ge $(( 5 * GIB )) ]; then
+    if [ "$root_target" -gt "$root_now" ]; then
+      lvextend -r -L "${root_target}m" "$ROOT_LV" >/dev/null
+    fi
+    lvcreate -q -y -n data -L "${data}m" "$VG" >/dev/null
+    ensure_data_mounted
+    record data
+    log "/ ${root_target} MiB, /data ${data} MiB, ${reserve} MiB free in VG $VG"
+    exit 0
+  fi
+  log "/data asked but the disk is too small for it; / takes the disk"
+fi
+
+extend "$ROOT_LV" "$(vg_mib vg_free)"
+record root
+log "/ takes the disk"

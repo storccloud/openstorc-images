@@ -1,0 +1,16 @@
+[Unit]
+Description=OpenStorc disk layout (grow the disk, first-boot /data split)
+Documentation=https://github.com/storccloud/openstorc-images/blob/main/docs/disk-layout.md
+DefaultDependencies=no
+After=local-fs.target lvm2-monitor.service
+Before=cloud-init.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/dev/storc/root
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/storc-disk
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

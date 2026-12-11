@@ -1,0 +1,30 @@
+#cloud-config
+# Ubuntu autoinstall, plain layout: bios_grub + one root partition (ext4).
+# The build user exists only for the build; the image leaves without it.
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  timezone: Etc/UTC
+  identity:
+    hostname: ubuntu
+    username: ${build_user}
+    password: "${build_password_hash}"
+  ssh:
+    install-server: true
+    allow-pw: true
+  updates: security
+  packages:
+    - qemu-guest-agent
+    - cloud-guest-utils
+  storage:
+    config:
+      - { type: disk, id: disk0, match: { size: largest }, ptable: gpt, wipe: superblock-recursive, preserve: false, grub_device: true }
+      - { type: partition, id: p-biosgrub, device: disk0, number: 1, size: 1M, flag: bios_grub, preserve: false }
+      - { type: partition, id: p-root, device: disk0, number: 2, size: -1, preserve: false }
+      - { type: format, id: f-root, volume: p-root, fstype: ext4, preserve: false }
+      - { type: mount, id: m-root, device: f-root, path: / }
+  late-commands:
+    - "echo '${build_user} ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/${build_user}"
+    - "chmod 0440 /target/etc/sudoers.d/${build_user}"

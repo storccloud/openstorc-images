@@ -1,0 +1,37 @@
+#cloud-config
+# Ubuntu autoinstall, LVM layout: bios_grub + /boot + PV → VG "storc" → LV "root".
+# LV root fills the VG; storc-disk decides the rest on the clone (docs/disk-layout.md).
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  timezone: Etc/UTC
+  identity:
+    hostname: ubuntu
+    username: ${build_user}
+    password: "${build_password_hash}"
+  ssh:
+    install-server: true
+    allow-pw: true
+  updates: security
+  packages:
+    - qemu-guest-agent
+    - cloud-guest-utils
+    - lvm2
+  storage:
+    config:
+      - { type: disk, id: disk0, match: { size: largest }, ptable: gpt, wipe: superblock-recursive, preserve: false, grub_device: true }
+      - { type: partition, id: p-biosgrub, device: disk0, number: 1, size: 1M, flag: bios_grub, preserve: false }
+      - { type: partition, id: p-boot, device: disk0, number: 2, size: 1G, preserve: false }
+      - { type: partition, id: p-pv, device: disk0, number: 3, size: -1, preserve: false }
+      - { type: lvm_volgroup, id: vg-storc, name: storc, devices: [p-pv], preserve: false }
+      # verify: without size, curtin gives the LV the rest of the VG.
+      - { type: lvm_partition, id: lv-root, volgroup: vg-storc, name: root, preserve: false }
+      - { type: format, id: f-boot, volume: p-boot, fstype: ext4, preserve: false }
+      - { type: format, id: f-root, volume: lv-root, fstype: ext4, preserve: false }
+      - { type: mount, id: m-root, device: f-root, path: / }
+      - { type: mount, id: m-boot, device: f-boot, path: /boot }
+  late-commands:
+    - "echo '${build_user} ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/${build_user}"
+    - "chmod 0440 /target/etc/sudoers.d/${build_user}"

@@ -1,0 +1,53 @@
+# Debian preseed, LVM layout: bios_grub + /boot + PV → VG "storc" → LV "root", no swap.
+# LV root fills the VG; storc-disk decides the rest on the clone (docs/disk-layout.md).
+d-i debian-installer/locale string en_US.UTF-8
+d-i keyboard-configuration/xkb-keymap select us
+d-i netcfg/choose_interface select auto
+d-i mirror/country string manual
+d-i mirror/http/hostname string deb.debian.org
+d-i mirror/http/directory string /debian
+d-i mirror/http/proxy string
+d-i clock-setup/utc boolean true
+d-i time/zone string Etc/UTC
+d-i clock-setup/ntp boolean true
+
+d-i passwd/root-login boolean false
+d-i passwd/user-fullname string build
+d-i passwd/username string ${build_user}
+d-i passwd/user-password-crypted password ${build_password_hash}
+
+d-i partman-auto/disk string /dev/sda
+d-i partman-partitioning/choose_label select gpt
+d-i partman-partitioning/default_label string gpt
+d-i partman-auto/method string lvm
+d-i partman-auto-lvm/new_vg_name string storc
+d-i partman-auto-lvm/guided_size string max
+d-i partman-auto/expert_recipe string storc :: \
+  1 1 1 free $bios_boot{ } method{ biosgrub } . \
+  1024 1024 1024 ext4 $primary{ } method{ format } format{ } use_filesystem{ } filesystem{ ext4 } mountpoint{ /boot } . \
+  2048 2048 -1 ext4 $lvmok{ } lv_name{ root } method{ format } format{ } use_filesystem{ } filesystem{ ext4 } mountpoint{ / } .
+d-i partman-auto/choose_recipe select storc
+d-i partman-basicfilesystems/no_swap boolean false
+d-i partman-lvm/device_remove_lvm boolean true
+d-i partman-md/device_remove_md boolean true
+d-i partman-lvm/confirm boolean true
+d-i partman-lvm/confirm_nooverwrite boolean true
+d-i partman-partitioning/confirm_write_new_label boolean true
+d-i partman/choose_partition select finish
+d-i partman/confirm boolean true
+d-i partman/confirm_nooverwrite boolean true
+
+d-i apt-setup/non-free-firmware boolean false
+d-i apt-setup/services-select multiselect security, updates
+tasksel tasksel/first multiselect standard, ssh-server
+d-i pkgsel/include string sudo lvm2 qemu-guest-agent cloud-init cloud-guest-utils
+d-i pkgsel/upgrade select full-upgrade
+popularity-contest popularity-contest/participate boolean false
+
+d-i grub-installer/only_debian boolean true
+d-i grub-installer/bootdev string /dev/sda
+
+d-i preseed/late_command string \
+  echo '${build_user} ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/${build_user}; \
+  chmod 0440 /target/etc/sudoers.d/${build_user}
+d-i finish-install/reboot_in_progress note
