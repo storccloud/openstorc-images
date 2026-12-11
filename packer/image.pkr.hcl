@@ -73,6 +73,11 @@ build {
   name    = "openstorc-image"
   sources = ["source.qemu.image"]
 
+  # A directory upload with a trailing slash needs the target to exist.
+  provisioner "shell" {
+    inline = ["mkdir -p /tmp/storc-guest"]
+  }
+
   provisioner "file" {
     source      = "${local.repo}/guest/"
     destination = "/tmp/storc-guest"

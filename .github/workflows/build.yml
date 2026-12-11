@@ -20,7 +20,7 @@ jobs:
         image: [ubuntu-24.04, debian-12, debian-13]
         layout: [plain, lvm]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: KVM for the runner user
         run: |
