@@ -33,7 +33,10 @@ jobs:
           ls -l /dev/kvm
 
       - name: QEMU
+        # The runner's third-party apt sources (Microsoft, …) are not ours and can
+        # fail (a 403 on packages.microsoft.com broke v0.1.0); use Ubuntu's only.
         run: |
+          sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu*' -delete
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils
 
