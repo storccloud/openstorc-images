@@ -16,10 +16,3 @@ regions clone for customer servers.
   (`docs/disk-layout.md`). Change it only together with the executor.
 - Every image change is cloned and checked in the lab before it is released.
 - No commit or push without the operator asking for it in the session.
-
-## Task management: clave
-
-clave project: openstorc
-Work as: software
-clave MCP: `clave-storc` (tools `mcp__clave-storc__*`, org `storc`). The plain
-`clave` entry on this machine belongs to another org — never use it here.
